@@ -4,7 +4,7 @@ namespace Microscrap\ScrapyardLinux\SPI;
 
 use Closure;
 use GeneralPurposeIO\Contracts\SPI\SPIException;
-use GeneralPurposeIO\Contracts\SPI\WritesFromMemory;
+use GeneralPurposeIO\Contracts\NutsAndBolts\WritesFromMemory;
 use GeneralPurposeIO\SPI\SPITransport;
 use Microscrap\Bindings\SPI\DataObjects\SPIDevice;
 use Microscrap\Bindings\SPI\DataObjects\SPITransfer;

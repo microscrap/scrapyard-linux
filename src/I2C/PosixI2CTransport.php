@@ -3,13 +3,15 @@
 namespace Microscrap\ScrapyardLinux\I2C;
 
 use Microscrap\Bindings\I2C\Bus;
+use GeneralPurposeIO\Contracts\I2C\WritesLeadFromMemory;
+use GeneralPurposeIO\Contracts\NutsAndBolts\WritesFromMemory;
 use GeneralPurposeIO\I2C\I2CTransport;
 use Microscrap\Bindings\I2C\Enums\I2CMsgFlag;
 use Microscrap\Bindings\I2C\DataObjects\I2CBus;
 use Microscrap\Bindings\I2C\Enums\SMBusReadWrite;
 use Microscrap\ScrapyardLinux\I2C\Enums\I2CRdwrIoctlMaxMsgs;
 
-class PosixI2CTransport extends I2CTransport
+class PosixI2CTransport extends I2CTransport implements WritesFromMemory, WritesLeadFromMemory
 {
     public function __construct(
         int $address,
@@ -103,6 +105,35 @@ class PosixI2CTransport extends I2CTransport
         }
 
         return bytes2array($result);
+    }
+
+    /** The bytes at each [address, length] span, in order, as one write message. */
+    public function writeFrom(array $spans): int
+    {
+        return $this->writeLeadFrom('', $spans);
+    }
+
+    /**
+     * $lead, then the bytes at each [address, length] span, as one write
+     * message (one START) gathered natively by i2c_write_from(); no PHP string
+     * holds the span bytes. -1 when the kernel refuses this transport's
+     * address or the transfer.
+     */
+    public function writeLeadFrom(array|string $lead, array $spans): int
+    {
+        $bytes = is_array($lead) ? array2bytes($lead) : $lead;
+
+        $this->ensureOpen();
+        $this->ensureFits(strlen($bytes) + array_sum(array_column($spans, 1)));
+        $this->awaitTurn();
+
+        $bus = $this->addressedBus();
+
+        if (is_null($bus)) {
+            return -1;
+        }
+
+        return i2c_write_from($bus, $bytes, $spans);
     }
 
     /** Each chunk is its own message; batches of 42 messages per transfer, a STOP between batches. */

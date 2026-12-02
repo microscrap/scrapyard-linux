@@ -1,7 +1,7 @@
 <?php
 
 use GeneralPurposeIO\Contracts\SPI\SPIException;
-use GeneralPurposeIO\Contracts\SPI\WritesFromMemory;
+use GeneralPurposeIO\Contracts\NutsAndBolts\WritesFromMemory;
 use Microscrap\Bindings\SPI\DataObjects\SPIDevice;
 use Microscrap\Bindings\SPI\DataObjects\SPITransfer;
 use Microscrap\ScrapyardLinux\SPI\SpidevBusLock;

@@ -85,6 +85,7 @@ The framework's README covers the transports, the event loop and `via()`. What t
 - Every slave on a bus shares one fd, and each call selects its address first.
 - `writeRead()` is a single `I2C_RDWR` transfer with a repeated START.
 - `bulkWrite()` sends each chunk as its own message, 42 messages per transfer.
+- `writeLeadFrom($lead, [[$address, $length], …])` sends a lead and then bytes straight out of memory as one write message (one START), and `writeFrom()` the same with no lead; the transport selects its address first.
 
 ### SPI
 
@@ -93,7 +94,7 @@ The framework's README covers the transports, the event loop and `via()`. What t
 - Every process on the machine takes the bus in turn through `flock()` on `/run/lock/scrapyard-spi<bus>.lock`. A pool worker, another program and this process never interleave on one bus.
 - `speed($hz)` on a slave sets its own clock, carried on every transfer.
 - LSB-first on a controller that refuses it, such as the Pi 5's, is done by reversing bits in PHP for 8-bit words. Other word sizes throw.
-- `writeFrom([[$address, $length], …])` sends bytes straight out of memory, such as an ext-fb framebuffer's rows, with no copy into PHP. Surface's `DirectEDisplay` uses it to drive an ST77xx panel.
+- `writeFrom([[$address, $length], …])` sends the bytes at each address straight out of memory, in order, with no copy into PHP.
 
 ### UART
 
