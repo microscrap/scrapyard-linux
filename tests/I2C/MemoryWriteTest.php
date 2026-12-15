@@ -5,14 +5,6 @@ use GeneralPurposeIO\Contracts\I2C\WritesLeadFromMemory;
 use GeneralPurposeIO\Contracts\NutsAndBolts\WritesFromMemory;
 use Microscrap\ScrapyardLinux\I2C\PosixI2CTransport;
 
-/** A transport on /dev/null: the kernel refuses I2C_SLAVE there, as it would an address nothing on the bus answers to. */
-function nullI2CTransport(): PosixI2CTransport
-{
-    $fd = posix_open('/dev/null', O_RDWR);
-
-    return new PosixI2CTransport(0x3C, $fd);
-}
-
 it('sends from memory, with and without a lead', function () {
     $transport = nullI2CTransport();
 

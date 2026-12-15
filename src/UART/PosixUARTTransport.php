@@ -4,8 +4,8 @@ namespace Microscrap\ScrapyardLinux\UART;
 
 use GeneralPurposeIO\Contracts\UART\UARTException;
 use GeneralPurposeIO\UART\UARTTransport;
-use Microscrap\Bindings\UART\DataObjects\UARTPort;
-use Microscrap\Bindings\UART\Enums\ModemLine;
+use Microscrap\ScrapyardLinux\UART\Enums\ModemControl;
+use Microscrap\ScrapyardLinux\UART\Enums\ModemLine;
 
 class PosixUARTTransport extends UARTTransport
 {
@@ -18,12 +18,12 @@ class PosixUARTTransport extends UARTTransport
 
     public function __construct(
         string $device,
-        public readonly UARTPort $port,
+        public readonly SerialPort $port,
     ) {
         parent::__construct($device, $port->baud);
     }
 
-    public function handle(): UARTPort
+    public function handle(): SerialPort
     {
         return $this->port;
     }
@@ -49,10 +49,10 @@ class PosixUARTTransport extends UARTTransport
      */
     protected function drainBytes(): string
     {
-        $bytes = uart_read($this->port, 4096);
+        $bytes = posix_read($this->port->fd, 4096);
 
         if ($bytes === '' && posix_ppoll($this->port->fd, 0, POLLIN) > 0) {
-            $bytes = uart_read($this->port, 4096);
+            $bytes = posix_read($this->port->fd, 4096);
 
             if ($bytes === '') {
                 throw UARTException::readFailed($this->device);
@@ -80,17 +80,17 @@ class PosixUARTTransport extends UARTTransport
 
     protected function transmit(string $bytes): int
     {
-        return uart_write($this->port, $bytes);
+        return posix_write($this->port->fd, $bytes, strlen($bytes));
     }
 
     protected function purge(): void
     {
-        uart_flush($this->port);
+        tcflush($this->port->fd, TCIOFLUSH);
     }
 
     protected function release(): void
     {
-        is_null($this->stream) ? uart_close($this->port) : fclose($this->stream);
+        is_null($this->stream) ? posix_close($this->port->fd) : fclose($this->stream);
     }
 
     protected function intakeStreams(): array
@@ -109,9 +109,9 @@ class PosixUARTTransport extends UARTTransport
     {
         $this->ensureOpen();
 
-        $result = $asserted ? uart_set_modem_line($this->port, $line) : uart_clear_modem_line($this->port, $line);
+        $request = $asserted ? ModemControl::TIOCMBIS : ModemControl::TIOCMBIC;
 
-        if ($result < 0) {
+        if (ioctl($this->port->fd, $request->value, ['value' => $line->value], $unused) < 0) {
             throw UARTException::modemLinesUnsupported($this->device, $line->name);
         }
     }

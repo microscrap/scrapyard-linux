@@ -2,14 +2,12 @@
 
 namespace Microscrap\ScrapyardLinux\Digital;
 
-use GeneralPurposeIO\Contracts\Digital\DigitalIOException;
 use GeneralPurposeIO\Digital\DigitalInputTransport;
 use GeneralPurposeIO\Digital\DigitalIOConnectionFactory;
-use Microscrap\Bindings\GPIO\DataObjects\GPIOChip;
 
 class PosixDigitalIOConnectionFactory extends DigitalIOConnectionFactory
 {
-    public string $consumer = "scrapyard-io-digital-io";
+    public string $consumer = 'scrapyard-io-digital-io';
 
     public function __construct(
         int $device,
@@ -18,6 +16,7 @@ class PosixDigitalIOConnectionFactory extends DigitalIOConnectionFactory
         parent::__construct($device, $driver);
     }
 
+    /** The name tools such as gpioinfo show beside each line this connection holds. */
     public function consumer(string $name): static
     {
         $this->consumer = $name;
@@ -30,19 +29,8 @@ class PosixDigitalIOConnectionFactory extends DigitalIOConnectionFactory
         return $this->device;
     }
 
-    protected function getHandle(): array
+    protected function getHandle(): GpiodChip
     {
-        $req_config = gpiod_request_config_new();
-        gpiod_request_config_set_consumer($req_config, $this->consumer);
-        // the kernel keeps 16 edges per one-line request unless asked; match the pin's own queue
-        gpiod_request_config_set_event_buffer_size($req_config, DigitalInputTransport::QUEUE_DEPTH);
-        $chip = gpiod_chip_open("/dev/gpiochip{$this->device}");
-
-        if(!isset($chip))
-        {
-            throw new DigitalIOException("POSIX DigitalIO handle for [gpiochip{$this->device}] could not be opened.");
-        }
-
-        return [$req_config, $chip];
+        return GpiodChip::open("/dev/gpiochip{$this->device}", $this->consumer, DigitalInputTransport::QUEUE_DEPTH);
     }
 }

@@ -4,11 +4,16 @@ namespace Microscrap\ScrapyardLinux\Providers;
 
 use GeneralPurposeIO\Digital\DigitalOConnectionManager;
 use GeneralPurposeIO\I2C\I2CConnectionManager;
+use GeneralPurposeIO\Memory\MemoryManager;
 use GeneralPurposeIO\PWM\PWMConnectionManager;
 use GeneralPurposeIO\SPI\SPIConnectionManager;
 use GeneralPurposeIO\UART\UARTConnectionManager;
 use Microscrap\ScrapyardLinux\Digital\PosixDigitalIOConnectionDriver;
 use Microscrap\ScrapyardLinux\I2C\PosixI2CConnectionDriver;
+use Microscrap\ScrapyardLinux\Memory\FbdevMemoryDriver;
+use Microscrap\ScrapyardLinux\Memory\HeapMemoryDriver;
+use Microscrap\ScrapyardLinux\Memory\KmsMemoryDriver;
+use Microscrap\ScrapyardLinux\Memory\SharedMemoryDriver;
 use Microscrap\ScrapyardLinux\PWM\PosixPWMConnectionDriver;
 use Microscrap\ScrapyardLinux\SPI\PosixSPIConnectionDriver;
 use Microscrap\ScrapyardLinux\UART\PosixUARTConnectionDriver;
@@ -28,6 +33,17 @@ class ScrapyardLinuxServiceProvider extends ServiceProvider
         $this->bootUART();
         $this->bootDigitalIO();
         $this->bootPWM();
+        $this->bootMemory();
+    }
+
+    private function bootMemory(): void
+    {
+        /** @var MemoryManager $manager */
+        $manager = $this->app->make(MemoryManager::class);
+        $manager->extend('fbdev', fn () => new FbdevMemoryDriver);
+        $manager->extend('kms', fn () => new KmsMemoryDriver);
+        $manager->extend('shared', fn () => new SharedMemoryDriver);
+        $manager->extend('heap', fn () => new HeapMemoryDriver);
     }
 
     private function bootPWM(): void

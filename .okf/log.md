@@ -1,5 +1,15 @@
 # Directory update log
 
+## 2026-12-15
+
+* **Update**: [digital](/digital.md) — `PosixDigitalInputTransport::debounce()` reconfigures its line request with the kernel's debounce period, keeping bias, polarity and both edges. `GpiodPinTest` bounces a simulated contact five times and reads one edge. 63 passed on x86 with gpio-sim.
+
+## 2026-12-15
+
+* **Addition**: [memory](/memory.md) — `kms`, `fbdev`, `shared` and `heap` on the framework's memory manager; `ext-drm` and `gpio/memory` are required. README has the console-boot setup. Pinned by `tests/Memory/`. Pi 5, PHP 8.4 ZTS: 69 passed, 6 skipped; NTS: 69 ran, two with a notice from PHPUnit's mbstring polyfill, 6 skipped. `pi0`, 8.4.22, drawing on `SPI-1`: 62 passed, 13 skipped.
+* **Revision**: 0.11.5 — rebuilt on `ext-chardev`, `ext-gpiod` and `ext-posi`; no `microscrap/*` binding is left, and `microscrap/gpio` conflicts. [overview](/overview.md), [digital](/digital.md), [i2c](/i2c.md), [spi](/spi.md), [uart](/uart.md), [testing](/testing.md), README and AGENTS follow. `PosixSPITransport` and `PosixI2CTransport` implement the framework's `Transacts`. Driver name, class names and every existing call are as they were; `handle()` answers `Spidev` and `SerialPort` in place of the bindings' objects. `probe()` asks as `i2cdetect` does.
+* **Tested**: Pi 5, PHP 8.4 ZTS and NTS, with SPI loopback and the SSD1306: 64 passed, 5 skipped. x86 with gpio-sim, 8.4 ZTS under sudo: 59 passed, 10 skipped. By hand on the Pi: chip select seen on CE1, and an I2C transaction through a worker process and a worker thread.
+
 ## 2026-12-02
 
 * **Correction**: README — the SPI `writeFrom()` line no longer names a caller or a gone extension; it says what the call does.

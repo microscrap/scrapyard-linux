@@ -3,12 +3,10 @@
 use GeneralPurposeIO\Contracts\UART\FlowControl;
 use GeneralPurposeIO\Contracts\UART\Parity;
 use GeneralPurposeIO\Contracts\UART\UARTException;
-use Microscrap\Bindings\UART\Enums\ControlChar;
-use Microscrap\Bindings\UART\Enums\ControlFlag;
-use Microscrap\Bindings\UART\Enums\InputFlag;
-use Microscrap\Bindings\UART\DataObjects\UARTPort;
+use Microscrap\ScrapyardLinux\UART\Enums\TermiosFlag;
 use Microscrap\ScrapyardLinux\UART\PosixUARTConnectionDriver;
 use Microscrap\ScrapyardLinux\UART\PosixUARTTransport;
+use Microscrap\ScrapyardLinux\UART\SerialPort;
 
 afterEach(fn () => closePtys());
 
@@ -95,13 +93,13 @@ it('keeps the stop bits, flow control and never-waiting reads it was opened with
     $driver = new PosixUARTConnectionDriver;
     $driver->connectTo($path)->baud(9_600)->stopBits(2)->flowControl(FlowControl::HARDWARE)->register();
 
-    $termios = uart_tcgetattr($driver->device($path)->port);
+    $termios = tcgetattr($driver->device($path)->port->fd);
 
-    expect($termios['c_cflag'] & ControlFlag::CSTOPB->value)->toBe(ControlFlag::CSTOPB->value)
-        ->and($termios['c_cflag'] & ControlFlag::CRTSCTS->value)->toBe(ControlFlag::CRTSCTS->value)
-        ->and($termios['c_iflag'] & (InputFlag::IXON->value | InputFlag::IXOFF->value))->toBe(0)
-        ->and($termios['c_cc'][ControlChar::VMIN->value])->toBe(0)
-        ->and($termios['c_cc'][ControlChar::VTIME->value])->toBe(0);
+    expect($termios['c_cflag'] & CSTOPB)->toBe(CSTOPB)
+        ->and($termios['c_cflag'] & TermiosFlag::CRTSCTS->value)->toBe(TermiosFlag::CRTSCTS->value)
+        ->and($termios['c_iflag'] & (IXON | IXOFF))->toBe(0)
+        ->and($termios['c_cc'][VMIN])->toBe(0)
+        ->and($termios['c_cc'][VTIME])->toBe(0);
 });
 
 it('turns XON/XOFF on for software flow control', function () {
@@ -109,27 +107,27 @@ it('turns XON/XOFF on for software flow control', function () {
     $driver = new PosixUARTConnectionDriver;
     $driver->connectTo($path)->flowControl(FlowControl::SOFTWARE)->register();
 
-    $termios = uart_tcgetattr($driver->device($path)->port);
-    $xon_xoff = InputFlag::IXON->value | InputFlag::IXOFF->value;
+    $termios = tcgetattr($driver->device($path)->port->fd);
+    $xon_xoff = IXON | IXOFF;
 
     expect($termios['c_iflag'] & $xon_xoff)->toBe($xon_xoff)
-        ->and($termios['c_cflag'] & ControlFlag::CRTSCTS->value)->toBe(0);
+        ->and($termios['c_cflag'] & TermiosFlag::CRTSCTS->value)->toBe(0);
 });
 
 it('maps data bits and parity onto termios (a pty forces 8N1, so this checks the mapping itself)', function () {
     $factory = (new PosixUARTConnectionDriver)->connectTo('/dev/null');
-    $blank = ['c_iflag' => 0, 'c_oflag' => 0, 'c_cflag' => ControlFlag::CS8->value, 'c_lflag' => 0, 'c_cc' => array_fill(0, 32, 0)];
-    $parity = ControlFlag::PARENB->value | ControlFlag::PARODD->value;
+    $blank = ['c_iflag' => 0, 'c_oflag' => 0, 'c_cflag' => CS8, 'c_lflag' => 0, 'c_cc' => array_fill(0, 32, 0)];
+    $parity = PARENB | PARODD;
 
     $even = $factory->dataBits(7)->parity(Parity::EVEN)->applyLine($blank);
     $odd = $factory->parity(Parity::ODD)->applyLine($blank);
-    $none = $factory->dataBits(8)->parity(Parity::NONE)->applyLine([...$blank, 'c_cflag' => ControlFlag::CS7->value | $parity]);
+    $none = $factory->dataBits(8)->parity(Parity::NONE)->applyLine([...$blank, 'c_cflag' => CS7 | $parity]);
 
-    expect($even['c_cflag'] & ControlFlag::CS8->value)->toBe(ControlFlag::CS7->value)
-        ->and($even['c_cflag'] & $parity)->toBe(ControlFlag::PARENB->value)
+    expect($even['c_cflag'] & CS8)->toBe(CS7)
+        ->and($even['c_cflag'] & $parity)->toBe(PARENB)
         ->and($odd['c_cflag'] & $parity)->toBe($parity)
-        ->and($none['c_cflag'] & ControlFlag::CS8->value)->toBe(ControlFlag::CS8->value)
-        ->and($none['c_cflag'] & ControlFlag::PARENB->value)->toBe(0);
+        ->and($none['c_cflag'] & CS8)->toBe(CS8)
+        ->and($none['c_cflag'] & PARENB)->toBe(0);
 });
 
 it('refuses a device that does not exist', function () {
@@ -154,7 +152,7 @@ it('reports a device that hung up instead of spinning on it', function () {
     exec('mkfifo '.escapeshellarg($fifo));
     $reader = posix_open($fifo, O_RDONLY | O_NONBLOCK);
     posix_close(posix_open($fifo, O_WRONLY));
-    $port = new PosixUARTTransport('/dev/ttyGONE', new UARTPort($reader, $fifo, 9_600));
+    $port = new PosixUARTTransport('/dev/ttyGONE', new SerialPort($reader, $fifo, 9_600));
 
     $started = hrtime(true);
 

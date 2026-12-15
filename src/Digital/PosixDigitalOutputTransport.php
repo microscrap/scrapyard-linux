@@ -2,18 +2,16 @@
 
 namespace Microscrap\ScrapyardLinux\Digital;
 
+use gpiod_line_request;
 use GeneralPurposeIO\Contracts\Digital\DigitalIOException;
 use GeneralPurposeIO\Digital\DigitalOutputTransport;
-use Microscrap\Bindings\GPIO\DataObjects\GPIOChip;
-use Microscrap\Bindings\GPIO\DataObjects\GPIOLineRequest;
-use Microscrap\Bindings\GPIO\Enums\LineValue;
 
 class PosixDigitalOutputTransport extends DigitalOutputTransport
 {
     public function __construct(
         int $pin,
-        public readonly GPIOChip $chip,
-        public readonly GPIOLineRequest $handle,
+        public readonly string $chip_path,
+        public readonly gpiod_line_request $handle,
     ) {
         parent::__construct($pin);
     }
@@ -24,18 +22,17 @@ class PosixDigitalOutputTransport extends DigitalOutputTransport
 
         $value = gpiod_line_request_get_value($this->handle, $this->pin);
 
-        if ($value !== LineValue::ACTIVE && $value !== LineValue::INACTIVE) {
-            throw DigitalIOException::lineReadFailed($this->chip->path, $this->pin);
-        }
-
-        return $value === LineValue::ACTIVE;
+        return $value === GPIOD_LINE_VALUE_ERROR
+            ? throw DigitalIOException::lineReadFailed($this->chip_path, $this->pin)
+            : $value === GPIOD_LINE_VALUE_ACTIVE;
     }
 
+    /** Hands back the level the line reports once it is set. */
     public function write(bool $state): bool
     {
         $this->ensureOpen();
 
-        gpiod_line_request_set_value($this->handle, $this->pin, $state ? LineValue::ACTIVE : LineValue::INACTIVE);
+        gpiod_line_request_set_value($this->handle, $this->pin, $state ? GPIOD_LINE_VALUE_ACTIVE : GPIOD_LINE_VALUE_INACTIVE);
 
         return $this->read();
     }

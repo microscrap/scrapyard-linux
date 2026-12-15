@@ -1,7 +1,7 @@
 ---
 type: Concept
 title: I2C
-description: One i2c-dev fd per bus shared by every slave, slave address selected per call, writeRead, bulkWrite and sends from memory as I2C_RDWR messages, via() through a worker.
+description: One i2c-dev fd per bus shared by every slave, every transfer an I2C_RDWR through ext-chardev, transactions, the kernel-driver check, probing as i2cdetect does.
 tags: [i2c, i2c-dev, rdwr, offload]
 status: draft
 generated: { by: claude-opus-5-5/claude-code, at: "2026-12-02T02:58:43Z" }
@@ -26,17 +26,26 @@ sources:
 
 # Calls
 
-Every call: `ensureOpen()`, `ensureFits()` (framework's 8192-byte message limit), `awaitTurn()` (waits for this slave's earlier `via()` jobs).
+Every call: `ensureOpen()`, `ensureFits()` (framework's 8192-byte message limit), `awaitTurn()` (waits for this slave's earlier `via()` jobs). Every transfer is `Chardev\I2C_RDWR` on a `Chardev\I2cMessages`; messages carry the address, so the fd's current slave never matters.
 
 | Call | Wire |
 |---|---|
-| `probe()` | set slave addr, then SMBus quick write; empty `i2c_write` fallback when SMBus helpers are missing |
-| `read()` / `write()` | `I2C_SLAVE` ioctl for this address, then plain read/write on the shared fd |
-| `writeRead()` | one `I2C_RDWR`: write message + read message, repeated START, no STOP between |
-| `writeLeadFrom($lead, $spans)` / `writeFrom($spans)` | `I2C_SLAVE` ioctl for this address, then one `I2C_RDWR` write message of the lead followed by the bytes at each `[address, length]` span, gathered natively by microscrap/i2c's `i2c_write_from()` (one START, no PHP string holds the spans); `writeFrom()` is the same with no lead; `ensureFits()` on lead plus spans first |
-| `bulkWrite()` | each chunk its own write message; batches of 42 (`I2C_RDWR_IOCTL_MAX_MSGS`), STOP between batches |
+| `probe()` | `i2cdetect`'s rule: SMBus quick write; a one-byte SMBus read at 0x30-0x37 and 0x50-0x5F, or when the adapter has no quick write |
+| `read()` / `write()` | one message |
+| `writeRead()` | write message + read message, repeated START |
+| `writeFrom($spans)` / `writeLeadFrom($lead, $spans)` | one write message; a lone span is sent from its address, anything else is gathered with `I2cMessages::copy()` |
+| `bulkWrite()` | a message per chunk; batches of 42 (`I2C_RDWR_IOCTL_MAX_MSGS`), STOP between batches |
+| `transact()` | the framework's `I2CMessages::of()` cuts it; one `I2C_RDWR` per group, lines and waits between |
 
-Plain read/write address the fd's current slave, so the address is re-selected before each — slaves sharing the fd never talk to the wrong device. A refused address → `read()` false, `write()`, `writeFrom()` and `writeLeadFrom()` -1. `PosixI2CTransport` implements `WritesFromMemory` and `WritesLeadFromMemory`, so a `via()` handle's `writeFrom()` and `writeLeadFrom()` run through the framework's `MemoryWrite` job, with its process check.
+Refused → `false` / -1 / `TransactionOutcome::refused(position of the group)`.
+
+# Kernel drivers
+
+`I2C_RDWR` does not look at who else uses an address; `I2C_SLAVE` does (EBUSY). `unclaimed()` asks `I2C_SLAVE` until it says yes once. Checked by `read`, `write`, `writeFrom`, `writeLeadFrom`, `probe` and `transact`; not by `writeRead` and `bulkWrite`, which never did.
+
+# What a transaction cannot say here
+
+Refused before anything is sent: over 42 messages in one group (`tooManyMessages`), and one read message going to more than one place (`readScattered`): `read()` beside `readInto()`, or `readInto()`s that do not continue each other.
 
 # via()
 

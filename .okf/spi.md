@@ -1,11 +1,17 @@
 ---
 type: Concept
 title: SPI
-description: One spidev fd per chip select, calls split into bufsiz messages with chip select held across them, a flock bus lock shared by every process, per-transfer clock and word size, software bit reversal when LSB-first is refused.
+description: One spidev fd per chip select, every call a run of steps (bufsiz messages, pin changes, pauses) under one chip select, a flock bus lock shared by every process, per-transfer clock and word size, software bit reversal when LSB-first is refused.
 tags: [spi, spidev, bus-lock, chip-select, offload]
 status: draft
 generated: { by: claude-opus-5-5/claude-code, at: "2026-12-01T22:14:15Z" }
 sources:
+  - id: messages
+    resource: src/SPI/SpidevMessages.php
+    title: SpidevMessages
+  - id: part
+    resource: src/SPI/SpidevPart.php
+    title: SpidevPart
   - id: driver
     resource: src/SPI/PosixSPIConnectionDriver.php
     title: PosixSPIConnectionDriver
@@ -24,21 +30,23 @@ sources:
 
 `connectTo(N)` requires some `/dev/spidevN.*`. The factory itself is the registered handle — the bus holds no fd. Settings: mode, speed, endianness (framework) plus `bitsPerByte()` (spidev only, default 8); `settings()` / `configure()` carry all four as `SPIBusSettings`.
 
-`device(N, cs)` → factory `chipSelect(cs)->open()`: `spi_open("/dev/spidevN.CS", mode, speed, bits)` under the bus lock (an open rewrites the kernel device and can drop chip select). Each slave owns its fd; `close()` → `spi_close`. Missing node → `SPIException::couldNotOpenSPIDevice`.
+`device(N, cs)` → factory `chipSelect(cs)->open()`: `posix_open` close-on-exec, then `SPI_IOC_WR_MODE32`, `_MAX_SPEED_HZ`, `_BITS_PER_WORD`, under the bus lock (an open rewrites the kernel device and can drop chip select). Each slave owns its fd; `close()` → `posix_close`. Handle = `Spidev` (fd, path, mode, speed, bits_per_word). Missing node → `SPIException::couldNotOpenSPIDevice`.
 
 # LSB first
 
-MSB → nothing to do. LSB → `spi_set_lsb_first`. Refused (Pi 5 controller) with 8-bit words → transport bit-reverses every byte in PHP (`strtr` table built once). Refused with any other word size → `SPIException::lsbFirstUnsupported`.
+MSB → nothing to do. LSB → `SPI_IOC_WR_LSB_FIRST`. Refused (Pi 5 controller) with 8-bit words → transport bit-reverses every byte in PHP (`BitOrder`, a `strtr` table built once). Refused with any other word size → `SPIException::lsbFirstUnsupported`.
 
-# Messages
+# Steps
 
-`maxMessage()` = `/sys/module/spidev/parameters/bufsiz`, 4096 when unreadable. A call's segments (`[tx, keep rx]`) are chunked into messages ≤ bufsiz. Every message but the last sets `cs_change` on its last transfer → chip select stays asserted across message boundaries, so any length is one selection on the wire. Inside `select()` the last one keeps it too; `endSelection()` sends a zero-length message to release. Empty segments send nothing. spidev counts every transfer rounded up to ARCH_DMA_MINALIGN against bufsiz (128 on the Pi 5's arm64 6.12 kernel: 1 + 65409 bytes refused with EMSGSIZE, 1 + 65408 taken), so messages are planned at that size (`DMA_ALIGN`).
+One path for every call: `SpidevPart`s (bytes or address out, address or PHP in) → `SpidevMessages::of($parts, $bufsiz)` → `run()` → `message()`, the one `SPI_IOC_MESSAGE`.
 
-`writeFrom([[address, length], …])` (`gpio/contracts`' `NutsAndBolts\WritesFromMemory`): the same planning over memory spans, each a transfer whose `tx_buf` is the address (`SPITransfer::$txAddress`), no copy; a span split on a 128-byte boundary where a message fills; at most 511 transfers a message (`SPI_IOC_MESSAGE`'s 14-bit size). A slave reversing bits in software refuses it.
+- Limits (`SpidevLimit`): bufsiz from `/sys/module/spidev/parameters/bufsiz`, 4096 when unreadable; each transfer counted rounded up to 128, ARCH_DMA_MINALIGN on arm64 (measured on the Pi 5: 1 + 65409 bytes refused with EMSGSIZE, 1 + 65408 taken); 511 transfers a message. A part is cut on a 128-byte boundary where a message fills.
+- Chip select: `cs_change` on a message's last transfer keeps it asserted; every message holds it but the last step's. When the last step is a pin change, a pause or a refusal, a zero-length message lets it go. Inside `select()` every message holds it.
+- Seen on CE1 itself (2026-12-15, Pi 5): low from the first message across a pin change, a pause and 70,000 bytes; high at `release()` and at the end.
+- Every transfer carries this slave's clock (`speed($hz)`) and the bus word size: spidev stores both per device node for every fd in every process.
+- Memory goes to `tx_buf` / `rx_buf` as the address. A slave reversing bits in software refuses it before anything is sent.
 
-Every transfer carries this slave's clock (`speed($hz)` → `spi_set_speed`, checked by the kernel) and the bus word size: spidev stores speed/bits per device node for every fd in every process, so a worker's open would otherwise change them underneath.
-
-`writeRead()` = write segment + zero-filled read segment, one selection. `read()` clocks zeros. A refused message → `false` / -1, chip select released outside `select()`.
+`transact()`: a `release()` starts a new selection. With a `line()` it runs inside `select()`, because a line's write may hand the stack to another fiber. Refusal: the first segment of the refused message; a read cut over several messages that came in only in part is left out of `reads`.
 
 # Bus lock
 

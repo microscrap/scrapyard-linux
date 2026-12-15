@@ -56,7 +56,7 @@ it('says which file a refused write was for', function () {
 
     expect(fn () => $servo->setPeriod(20_000_000))
         ->toThrow(PWMException::class, "Could not write PWM sysfs attribute: {$root}/pwmchip0/pwm0/period");
-});
+})->skip(fn (): bool => posix_geteuid() === 0, 'root is not held to a file\'s mode');
 
 it('says which file a refused read was for', function () {
     $root = pwmTree();
@@ -65,7 +65,7 @@ it('says which file a refused read was for', function () {
 
     expect(fn () => $servo->getDutyCycle())
         ->toThrow(PWMException::class, "Could not read PWM sysfs attribute: {$root}/pwmchip0/pwm0/duty_cycle");
-});
+})->skip(fn (): bool => posix_geteuid() === 0, 'root is not held to a file\'s mode');
 
 it('refuses a chip that is not there', function () {
     $root = pwmTree();
@@ -97,7 +97,7 @@ it('says so when the chip refuses the export', function () {
 
     expect(fn () => sysfsPWM($root)->device(0, 1))
         ->toThrow(PWMException::class, 'Could not export PWM channel 1 on pwmchip0.');
-});
+})->skip(fn (): bool => posix_geteuid() === 0, 'root is not held to a file\'s mode');
 
 it('close() disables the channel and hands it back to the kernel', function () {
     $root = pwmTree();

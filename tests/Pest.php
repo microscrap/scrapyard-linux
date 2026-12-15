@@ -1,5 +1,6 @@
 <?php
 
+use Microscrap\ScrapyardLinux\I2C\PosixI2CTransport;
 use Microscrap\ScrapyardLinux\UART\PosixUARTConnectionDriver;
 use Microscrap\ScrapyardLinux\UART\PosixUARTTransport;
 use Voyager\Contracts\IOPools\Loop;
@@ -9,8 +10,6 @@ use Voyager\IOPools\LoopWaiter;
 use Voyager\IOPools\PromiseEngines\GuzzlePromiseEngine;
 use Voyager\IOPools\ResourceRegistry;
 use Voyager\IOPools\Waiter\StreamSelectWaiterBackend;
-
-pest()->in('I2C', 'SPI', 'PWM', 'UART');
 
 /** A loop on the select backend, polling at most every $pace_ms, handing its mail to $mail when given. */
 function testLoop(?MailHandler $mail = null, int $pace_ms = 16): EventLoop
@@ -102,4 +101,12 @@ function ptyPort(string $path, ?Loop $loop = null, int $baud = 115_200): PosixUA
     $driver->connectTo($path)->baud($baud)->register();
 
     return $driver->device($path);
+}
+
+/** A transport on /dev/null: the kernel refuses I2C_SLAVE there, as it would an address nothing on the bus answers to. */
+function nullI2CTransport(): PosixI2CTransport
+{
+    $fd = posix_open('/dev/null', O_RDWR);
+
+    return new PosixI2CTransport(0x3C, $fd);
 }

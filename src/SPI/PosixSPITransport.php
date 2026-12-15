@@ -2,50 +2,42 @@
 
 namespace Microscrap\ScrapyardLinux\SPI;
 
+use Chardev;
 use Closure;
-use GeneralPurposeIO\Contracts\SPI\SPIException;
+use GeneralPurposeIO\Contracts\NutsAndBolts\SegmentKind;
+use GeneralPurposeIO\Contracts\NutsAndBolts\Transaction;
+use GeneralPurposeIO\Contracts\NutsAndBolts\TransactionOutcome;
+use GeneralPurposeIO\Contracts\NutsAndBolts\TransactionSegment;
+use GeneralPurposeIO\Contracts\NutsAndBolts\Transacts;
 use GeneralPurposeIO\Contracts\NutsAndBolts\WritesFromMemory;
+use GeneralPurposeIO\Contracts\SPI\SPIException;
 use GeneralPurposeIO\SPI\SPITransport;
-use Microscrap\Bindings\SPI\DataObjects\SPIDevice;
-use Microscrap\Bindings\SPI\DataObjects\SPITransfer;
 
 /**
- * One /dev/spidev<bus>.<cs>. A call goes out as spidev messages of at most the kernel's bufsiz. Chip select stays
- * asserted across message boundaries (cs_change on each message's last transfer), so a call of any length is one
- * selection on the wire. Inside select() the last message keeps it asserted too, and endSelection() lets it go with a
- * zero-length message. Every call, and a whole select(), holds the bus lock, so no other process drives another chip
- * select meanwhile. spidev keeps speed and word size per device for every fd in every process, and any open (a pool
- * worker's included) rewrites them, so every transfer carries this slave's clock and the bus word size itself.
- * writeFrom() sends bytes straight out of memory the same way, with no copy into PHP.
+ * One /dev/spidev<bus>.<cs>. Every call is a run of steps: spidev messages of at most the kernel's bufsiz, with pin
+ * changes and pauses between them. Chip select stays asserted from a run's first message to its last step (cs_change
+ * on each message's last transfer), so a call of any length is one selection on the wire. Inside select() it stays
+ * asserted after the last too, and endSelection() lets it go. Every run, and a whole select(), holds the bus lock, so
+ * no other process drives another chip select meanwhile. spidev keeps speed and word size per device for every fd in
+ * every process, and any open (a pool worker's included) rewrites them, so every transfer carries this slave's clock
+ * and the bus word size itself. Memory named by address goes straight to the kernel; PHP never holds its bytes.
  */
-class PosixSPITransport extends SPITransport implements WritesFromMemory
+class PosixSPITransport extends SPITransport implements Transacts, WritesFromMemory
 {
-    /** SPI_IOC_MESSAGE's size field is 14 bits: 16383 bytes of 32-byte structs. */
-    private const MAX_TRANSFERS = 511;
-
-    /**
-     * spidev counts each transfer against bufsiz as its length rounded up to ARCH_DMA_MINALIGN: 128 on arm64 (measured
-     * on the Pi 5, kernel 6.12: 1 + 65409 bytes is refused at bufsiz 65536, 1 + 65408 taken), smaller elsewhere.
-     */
-    private const DMA_ALIGN = 128;
-
     /** A message left chip select asserted: it has to be let go. */
     private bool $holding = false;
 
-    /** @var array{string, string}|null [every byte value, the same bit-reversed], for strtr() */
-    private static ?array $bit_reversal = null;
-
     public function __construct(
         int $chip_select,
-        protected readonly SPIDevice $handle,
+        protected readonly Spidev $handle,
         private readonly int $bus,
-        private readonly int $max_message = 4096,
+        private readonly int $max_message = SpidevLimit::BUFSIZ->value,
         private readonly bool $reverse_bits = false,
     ) {
         parent::__construct($chip_select);
     }
 
-    public function handle(): SPIDevice
+    public function handle(): Spidev
     {
         return $this->handle;
     }
@@ -55,7 +47,7 @@ class PosixSPITransport extends SPITransport implements WritesFromMemory
     {
         $this->ensureOpen();
 
-        if (spi_set_speed($this->handle, $hz) !== 0) {
+        if (Chardev\SPI_IOC_WR_MAX_SPEED_HZ($this->handle->fd, $hz) === -1) {
             throw SPIException::speedRefused($this->handle->path, $hz);
         }
 
@@ -66,42 +58,32 @@ class PosixSPITransport extends SPITransport implements WritesFromMemory
 
     public function read(int $len): array|false
     {
-        $this->ensureOpen();
-
-        return $this->exchange([[str_repeat("\0", $len), true]]);
+        return $this->bytesIn($this->send([new SpidevPart(0, $len, returned: true)]));
     }
 
     public function write(array|string $data): int
     {
         $data = is_array($data) ? array2bytes($data) : $data;
 
-        $this->ensureOpen();
-
-        return $this->exchange([[$data, false]]) === false ? -1 : strlen($data);
+        return $this->send([new SpidevPart(0, strlen($data), $data)])->completed ? strlen($data) : -1;
     }
 
     public function transfer(array|string $data): array|false
     {
         $data = is_array($data) ? array2bytes($data) : $data;
 
-        $this->ensureOpen();
-
-        return $this->exchange([[$data, true]]);
+        return $this->bytesIn($this->send([new SpidevPart(0, strlen($data), $data, returned: true)]));
     }
 
     public function writeRead(array|string $bytes_to_write, int $bytes_to_read): array|false
     {
-        $tx = is_array($bytes_to_write) ? array2bytes($bytes_to_write) : $bytes_to_write;
+        $out = is_array($bytes_to_write) ? array2bytes($bytes_to_write) : $bytes_to_write;
 
-        $this->ensureOpen();
-
-        return $this->exchange([[$tx, false], [str_repeat("\0", $bytes_to_read), true]]);
+        return $this->bytesIn($this->send([new SpidevPart(0, strlen($out), $out), new SpidevPart(1, $bytes_to_read, returned: true)]));
     }
 
     /**
-     * $spans ([address, length]) straight out of memory: spidev reads each transfer's tx_buf at its address and
-     * nothing is copied into PHP. Messages and chip select as write(): at most max_message bytes a message, chip
-     * select held across them, and inside select() after the last too.
+     * $spans ([address, length]) straight out of memory, in order, as one selection.
      *
      * @param  list<array{int, int}>  $spans
      *
@@ -109,33 +91,32 @@ class PosixSPITransport extends SPITransport implements WritesFromMemory
      */
     public function writeFrom(array $spans): int
     {
-        if ($this->reverse_bits) {
-            throw SPIException::memoryNeedsNativeBitOrder($this->handle->path);
+        $this->ensureReachesMemory();
+
+        $parts = [];
+
+        foreach ($spans as $i => [$address, $length]) {
+            $parts[] = new SpidevPart($i, $length, from: $address);
+        }
+
+        return $this->send($parts)->completed ? array_sum(array_column($spans, 1)) : -1;
+    }
+
+    /** One selection per stretch between release() segments. Inside select(), chip select stays that select()'s. */
+    public function transact(Transaction $transaction): TransactionOutcome
+    {
+        if ($transaction->addressesMemory()) {
+            $this->ensureReachesMemory();
         }
 
         $this->ensureOpen();
 
-        return SpidevBusLock::for($this->bus)->around($this, function () use ($spans): int {
-            $written = 0;
+        $selections = $this->selections($transaction);
 
-            foreach ($this->memoryMessages($spans) as $message) {
-                if (spi_transfer($this->handle, ...$message) === false) {
-                    if (! $this->selected()) {
-                        $this->letGoOfChipSelect();
-                    }
-
-                    return -1;
-                }
-
-                $this->holding = $message[count($message) - 1]->csChange;
-
-                foreach ($message as $transfer) {
-                    $written += $transfer->len;
-                }
-            }
-
-            return $written;
-        });
+        // a line's own write may hand the stack to another fiber: select() keeps the bus this slave's meanwhile
+        return $transaction->movesLines() && ! $this->selected()
+            ? $this->select(fn (): TransactionOutcome => $this->run($selections, false))
+            : $this->run($selections, $this->selected());
     }
 
     /** Chip select asserts with the first message; nothing to send yet. */
@@ -154,156 +135,154 @@ class PosixSPITransport extends SPITransport implements WritesFromMemory
 
     protected function release(): void
     {
-        spi_close($this->handle);
+        posix_close($this->handle->fd);
     }
 
     /**
-     * $segments ([tx bytes, whether their rx is kept]) as spidev messages of at most max_message bytes, each transfer
-     * counted rounded up to DMA_ALIGN, each a list of [transfer, whether its rx is kept]. Every message but the last
-     * leaves chip select asserted (cs_change on its last transfer); inside select() the last one does too. Empty
-     * segments send nothing.
-     * @param list<array{string, bool}> $segments
-     * @return list<list<array{SPITransfer, bool}>>
-     */
-    protected function messages(array $segments): array
-    {
-        /** @var list<list<array{string, bool}>> $chunked */
-        $chunked = [];
-        $room = 0;
-
-        foreach ($segments as [$tx, $keep]) {
-            foreach (str_split($tx, $this->max_message) as $chunk) {
-                if ($chunk === '') {
-                    continue;
-                }
-
-                if (self::aligned(strlen($chunk)) > $room) {
-                    $chunked[] = [];
-                    $room = $this->max_message;
-                }
-
-                $chunked[count($chunked) - 1][] = [$chunk, $keep];
-                $room -= self::aligned(strlen($chunk));
-            }
-        }
-
-        $last = count($chunked) - 1;
-        $messages = [];
-
-        foreach ($chunked as $i => $chunks) {
-            $keep_cs = $i !== $last || $this->selected();
-            $message = [];
-
-            foreach ($chunks as $j => [$chunk, $keep]) {
-                $message[] = [new SPITransfer(
-                    tx: $this->bits($chunk),
-                    len: strlen($chunk),
-                    speedHz: $this->hz ?? $this->handle->speed,
-                    bitsPerWord: $this->handle->bitsPerWord,
-                    csChange: $keep_cs && $j === count($chunks) - 1,
-                ), $keep];
-            }
-
-            $messages[] = $message;
-        }
-
-        return $messages;
-    }
-
-    /**
-     * $spans as spidev messages of at most max_message bytes and MAX_TRANSFERS transfers, each transfer counted rounded
-     * up to DMA_ALIGN, a span split on a DMA_ALIGN boundary where a message fills. Every message but the last leaves
-     * chip select asserted; inside select() the last one does too.
+     * One SPI_IOC_MESSAGE. $hold leaves chip select asserted after it.
      *
-     * @param  list<array{int, int}>  $spans
-     * @return list<list<SPITransfer>>
+     * @param  non-empty-list<SpidevPart>  $message
+     * @return array<int, string>|false what came in, by the index of each part that returns it; false when the kernel refused the message
      */
-    protected function memoryMessages(array $spans): array
+    protected function message(array $message, bool $hold): array|false
     {
-        /** @var list<list<array{int, int}>> $chunked */
-        $chunked = [];
-        $room = 0;
+        $transfers = new Chardev\SpiTransfers(count($message));
+        $last = array_key_last($message);
 
-        foreach ($spans as [$address, $length]) {
-            while ($length > 0) {
-                if ($room < self::DMA_ALIGN || count($chunked[count($chunked) - 1]) === self::MAX_TRANSFERS) {
-                    $chunked[] = [];
-                    $room = $this->max_message;
-                }
+        foreach ($message as $i => $part) {
+            $transfers->set($i, $part->from, $part->into, $part->length, $this->hz ?? $this->handle->speed, 0, $this->handle->bits_per_word, (int) ($hold && $i === $last), 0, 0, 0);
 
-                $take = self::aligned($length) <= $room ? $length : intdiv($room, self::DMA_ALIGN) * self::DMA_ALIGN;
-                $chunked[count($chunked) - 1][] = [$address, $take];
-                $address += $take;
-                $length -= $take;
-                $room -= self::aligned($take);
+            if ($part->bytes !== '') {
+                $transfers->bytes($i, $this->bits($part->bytes));
+            }
+
+            if ($part->returned) {
+                $transfers->reads($i, $part->length);
             }
         }
 
-        $last = count($chunked) - 1;
-        $messages = [];
-
-        foreach ($chunked as $i => $chunks) {
-            $keep_cs = $i !== $last || $this->selected();
-            $message = [];
-
-            foreach ($chunks as $j => [$address, $take]) {
-                $message[] = new SPITransfer(
-                    tx: '',
-                    len: $take,
-                    speedHz: $this->hz ?? $this->handle->speed,
-                    bitsPerWord: $this->handle->bitsPerWord,
-                    csChange: $keep_cs && $j === count($chunks) - 1,
-                    txAddress: $address,
-                );
-            }
-
-            $messages[] = $message;
+        if (Chardev\SPI_IOC_MESSAGE($this->handle->fd, $transfers) === -1) {
+            return false;
         }
 
-        return $messages;
+        $in = [];
+
+        foreach ($message as $i => $part) {
+            if ($part->returned) {
+                $in[$i] = $this->bits($transfers->received($i));
+            }
+        }
+
+        return $in;
+    }
+
+    /** @param  list<SpidevPart>  $parts */
+    private function send(array $parts): TransactionOutcome
+    {
+        $this->ensureOpen();
+
+        return $this->run([SpidevMessages::of($parts, $this->max_message)], $this->selected());
     }
 
     /**
-     * Sends $segments under the bus lock and hands back the kept rx as a byte array, or false when the kernel refused
-     * a message.
-     * @param list<array{string, bool}> $segments
+     * Runs each selection's steps. Chip select goes up after a selection's last step, unless $held: then it belongs
+     * to a select() around this call.
+     *
+     * @param  list<list<non-empty-list<SpidevPart>|TransactionSegment>>  $selections
      */
-    private function exchange(array $segments): array|false
+    private function run(array $selections, bool $held): TransactionOutcome
     {
-        return SpidevBusLock::for($this->bus)->around($this, function () use ($segments): array|false {
-            $rx = '';
+        return SpidevBusLock::for($this->bus)->around($this, function () use ($selections, $held): TransactionOutcome {
+            $reads = [];
 
-            foreach ($this->messages($segments) as $message) {
-                $in = spi_transfer($this->handle, ...array_column($message, 0));
-
-                if ($in === false) {
-                    if (! $this->selected()) {
+            foreach ($selections as $steps) {
+                try {
+                    $refused = $this->steps($steps, $held, $reads);
+                } finally {
+                    if (! $held) {
                         $this->letGoOfChipSelect();
                     }
-
-                    return false;
                 }
 
-                $this->holding = $message[count($message) - 1][0]->csChange;
-                $at = 0;
+                if ($refused !== -1) {
+                    unset($reads[$refused]);        // a read cut over several messages came in only in part
 
-                foreach ($message as [$transfer, $keep]) {
-                    if ($keep) {
-                        $rx .= substr($in, $at, $transfer->len);
-                    }
-
-                    $at += $transfer->len;
+                    return TransactionOutcome::refused($refused, array_values($reads));
                 }
             }
 
-            return bytes2array($this->bits($rx));
+            return TransactionOutcome::completed(array_values($reads));
         });
     }
 
-    /** $length as spidev counts it against bufsiz. */
-    private static function aligned(int $length): int
+    /**
+     * @param  list<non-empty-list<SpidevPart>|TransactionSegment>  $steps
+     * @param  array<int, string>  $reads  what came in, by segment
+     * @return int the first segment of the message the kernel refused; -1 for none
+     */
+    private function steps(array $steps, bool $held, array &$reads): int
     {
-        return intdiv($length + self::DMA_ALIGN - 1, self::DMA_ALIGN) * self::DMA_ALIGN;
+        $last = array_key_last($steps);
+
+        foreach ($steps as $i => $step) {
+            if ($step instanceof TransactionSegment) {
+                $step->kind === SegmentKind::LINE ? $step->line->write($step->level) : usleep($step->microseconds);
+
+                continue;
+            }
+
+            $hold = $held || $i !== $last;
+            $in = $this->message($step, $hold);
+
+            if ($in === false) {
+                return $step[0]->segment;
+            }
+
+            $this->holding = $hold;
+
+            foreach ($in as $part => $bytes) {
+                $reads[$step[$part]->segment] = ($reads[$step[$part]->segment] ?? '').$bytes;
+            }
+        }
+
+        return -1;
+    }
+
+    /** @return list<list<non-empty-list<SpidevPart>|TransactionSegment>> each selection's messages, pin changes and pauses, in order */
+    private function selections(Transaction $transaction): array
+    {
+        $selections = [[]];
+        $parts = [];
+
+        $flush = function () use (&$selections, &$parts): void {
+            array_push($selections[array_key_last($selections)], ...SpidevMessages::of($parts, $this->max_message));
+            $parts = [];
+        };
+
+        foreach ($transaction->segments() as $position => $segment) {
+            if ($segment->length > 0) {
+                $parts[] = SpidevPart::of($position, $segment);
+
+                continue;
+            }
+
+            $flush();
+
+            if ($segment->kind === SegmentKind::RELEASE) {
+                $selections[] = [];
+            } else {
+                $selections[array_key_last($selections)][] = $segment;
+            }
+        }
+
+        $flush();
+
+        return $selections;
+    }
+
+    private function bytesIn(TransactionOutcome $outcome): array|false
+    {
+        return $outcome->completed ? bytes2array(implode('', $outcome->reads)) : false;
     }
 
     /** A zero-length message without cs_change: chip select goes up. Nothing to send when no message left it down. */
@@ -314,39 +293,18 @@ class PosixSPITransport extends SPITransport implements WritesFromMemory
         }
 
         $this->holding = false;
+        $this->message([new SpidevPart(0, 0)], false);
+    }
 
-        spi_transfer($this->handle, new SPITransfer(tx: '', len: 0));
+    private function ensureReachesMemory(): void
+    {
+        if ($this->reverse_bits) {
+            throw SPIException::memoryNeedsNativeBitOrder($this->handle->path);
+        }
     }
 
     private function bits(string $bytes): string
     {
-        if (! $this->reverse_bits) {
-            return $bytes;
-        }
-
-        self::$bit_reversal ??= self::bitReversal();
-
-        return strtr($bytes, self::$bit_reversal[0], self::$bit_reversal[1]);
-    }
-
-    /** @return array{string, string} */
-    private static function bitReversal(): array
-    {
-        [$plain, $reversed] = ['', ''];
-
-        for ($byte = 0; $byte < 256; $byte++) {
-            $mirror = 0;
-
-            for ($bit = 0; $bit < 8; $bit++) {
-                if ($byte & (1 << $bit)) {
-                    $mirror |= 1 << (7 - $bit);
-                }
-            }
-
-            $plain .= chr($byte);
-            $reversed .= chr($mirror);
-        }
-
-        return [$plain, $reversed];
+        return $this->reverse_bits ? BitOrder::reversed($bytes) : $bytes;
     }
 }

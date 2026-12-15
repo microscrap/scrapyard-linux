@@ -25,15 +25,20 @@ The suite never needs a chip. Devices are simulated by kernel objects any Linux 
 | UART | pty pair: `/dev/ptmx` opened O_RDWR\|O_NOCTTY\|O_CLOEXEC, TIOCSPTLCK (0x40045431) unlock, TIOCGPTN (0x80045430) → `/dev/pts/N`; master fd plays the device | `ptyPair()` in `tests/Pest.php`; `UART/PtyPortTest`, `UART/PtyLoopTest` |
 | UART hang-up | a FIFO whose writer closes | `PtyPortTest` |
 | PWM | temp dir `scrapyard-pwm-*` with `pwmchipN/{export,unexport,npwm}` and channel attributes in kernel format | `pwmTree()`, `pwmChannelAppears()`; `PWM/SysfsChannelTest`, `PWM/SysfsOffloadTest` |
-| SPI messages | `PlannedPosixSPITransport` fixture exposes the planned spidev messages without a device | `SPI/SpidevMessagesTest` |
+| SPI messages | `RecordedSPITransport` overrides `message()`, the last ioctl, with a log; `LoggedLine` writes pin changes into the same log | `SPI/SpidevCallsTest` |
+| Digital | `GpioSim`: a simulated chip through configfs; needs root and the gpio-sim module, skips without | `Digital/GpiodPinTest` |
+| I2C refusals | `/dev/null` as the bus | `nullI2CTransport()`; `I2C/MemoryWriteTest`, `I2C/TransactionRefusalsTest` |
 | SPI lock | a child process holding the flock | `SPI/SpidevBusLockTest` |
 | Provider | container + managers, drivers resolved by name | `I2C/ProviderTest` |
 
-A pty forces 8N1, so the data-bits/parity test checks `applyLine()`'s mapping directly. pty and ioctl numbers are Linux-only: the suite needs Linux and `ext-posi`.
+A pty forces 8N1, so the data-bits/parity test checks `applyLine()`'s mapping directly. pty and ioctl numbers are Linux-only: the suite needs Linux and the four extensions.
 
-# Pi bench
+# Real buses
 
-`SPI/PiSpiBusTest` runs only with `ext-posi`, `/dev/spidev0.1` and `/dev/spidev10.0` present, nothing wired to CE1 (it clocks bytes out there). Anywhere else it skips itself.
+- `SPI/LoopbackTest`: `SCRAPYARD_SPI=0.1`. The controller feeds its output back in (`SPI_LOOP`), so 150,000 random bytes go out of memory and back into memory. Bytes still leave on MOSI: nothing may be wired to that chip select.
+- `I2C/RealBusTest`: `SCRAPYARD_I2C=1`, an SSD1306 at 0x3C and nothing at 0x3D.
+- `Memory/DisplayTest`: `SCRAPYARD_KMS=SPI-1` draws on that connector; `SCRAPYARD_KMS_HELD=DSI-2` expects the refusal a desktop session causes; `SCRAPYARD_FB=1` reads a framebuffer. `Memory/SharedAndHeapTest` needs nothing.
+- Two PWM tests skip under root, which no file mode holds back.
 
 # Running
 
@@ -44,4 +49,4 @@ vendor/bin/pest
 
 # CI
 
-`.github/workflows/tests.yml`: ubuntu, PHP 8.4, `sudo pie install php-io-extensions/posi:^0.11` (posi needs no system libraries; sudo because the system extension dir is root's), `composer update --prefer-stable`, `vendor/bin/pest`. Resolves `gpio/*` and `microscrap/*` 0.11 from Packagist.
+`.github/workflows/tests.yml`: ubuntu, PHP 8.4, `sudo pie install` of posi, chardev, gpiod and drm ^0.11 (drm links the system libdrm, so `libdrm-dev` is installed first; sudo because the system extension dir is root's), `composer update --prefer-stable`, `vendor/bin/pest`. Resolves `gpio/*` 0.11.5 from Packagist. Green only once the extensions and the framework's 0.11.5 are published.

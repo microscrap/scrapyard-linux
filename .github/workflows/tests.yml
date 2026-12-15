@@ -27,12 +27,17 @@ jobs:
           tools: pie
           coverage: none
 
-      - name: Build ext-posi
+      - name: Install libdrm
+        run: sudo apt-get update && sudo apt-get install -y libdrm-dev
+
+      - name: Build ext-posi, ext-chardev, ext-gpiod and ext-drm
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          sudo --preserve-env=GITHUB_TOKEN "$(command -v pie)" install php-io-extensions/posi:^0.11 --with-php-config="$(command -v php-config)"
-          php --ri posi
+          for extension in posi chardev gpiod drm; do
+            sudo --preserve-env=GITHUB_TOKEN "$(command -v pie)" install "php-io-extensions/${extension}:^0.11" --with-php-config="$(command -v php-config)"
+            php --ri "${extension}"
+          done
 
       - name: Install Composer dependencies
         run: composer update --prefer-stable --no-interaction --no-progress

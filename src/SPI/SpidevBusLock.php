@@ -13,7 +13,7 @@ use GeneralPurposeIO\SPI\SPITransport;
  * caller is a pool worker, this process or another program. One lock per bus per process, re-entrant for the slave
  * holding it. The driver waits out a select() running in another fiber, so another slave of this process meeting the
  * lock held is on the holder's own stack, or on an in-process work target's second driver; either way it throws.
- * spi_open rewrites the kernel device and can drop chip select: during() takes the same flock around an open.
+ * Opening a device rewrites the kernel's settings for it and can drop chip select: during() takes the same flock around an open.
  */
 final class SpidevBusLock
 {
@@ -61,7 +61,7 @@ final class SpidevBusLock
         }
     }
 
-    /** Flock with no slave: spi_open must not land while a call holds chip select. */
+    /** Flock with no slave: an open must not land while a call holds chip select. */
     public function during(Closure $io): mixed
     {
         $this->acquireLock();

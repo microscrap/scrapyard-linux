@@ -1,14 +1,14 @@
 <?php
 
 use GeneralPurposeIO\Contracts\SPI\SPIException;
-use Microscrap\Bindings\SPI\DataObjects\SPIDevice;
 use Microscrap\ScrapyardLinux\SPI\PosixSPITransport;
+use Microscrap\ScrapyardLinux\SPI\Spidev;
 use Microscrap\ScrapyardLinux\SPI\SpidevBusLock;
 
 /** A slave on made-up bus $bus; no fd, nothing is sent. */
 function lockSlave(int $bus, int $chip_select): PosixSPITransport
 {
-    return new PosixSPITransport($chip_select, new SPIDevice(-1, "/dev/spidev{$bus}.{$chip_select}", 0, 1_000_000, 8), $bus);
+    return new PosixSPITransport($chip_select, new Spidev(-1, "/dev/spidev{$bus}.{$chip_select}", 0, 1_000_000, 8), $bus);
 }
 
 /**
@@ -21,7 +21,7 @@ function lockHeldElsewhere(int $bus, float $seconds): array
         'require %s; $slave = new %s(1, new %s(-1, "/dev/null", 0, 1000000, 8), %d); %s::for(%d)->around($slave, function () { echo "held\n"; usleep(%d); });',
         var_export(dirname(__DIR__, 2).'/vendor/autoload.php', true),
         PosixSPITransport::class,
-        SPIDevice::class,
+        Spidev::class,
         $bus,
         SpidevBusLock::class,
         $bus,

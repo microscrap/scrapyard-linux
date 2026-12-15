@@ -4,7 +4,6 @@ namespace Microscrap\ScrapyardLinux\UART;
 
 use GeneralPurposeIO\Contracts\UART\UARTException;
 use GeneralPurposeIO\UART\UARTConnectionDriver;
-use Microscrap\Bindings\UART\DataObjects\UARTPort;
 
 class PosixUARTConnectionDriver extends UARTConnectionDriver
 {
@@ -19,15 +18,15 @@ class PosixUARTConnectionDriver extends UARTConnectionDriver
 
     protected function getTransport(string $device): PosixUARTTransport
     {
-        /** @var UARTPort $handle */
+        /** @var SerialPort $handle */
         $handle = $this->connections->get($device);
 
         return new PosixUARTTransport($device, $handle);
     }
 
-    /** @param UARTPort $handle */
+    /** @param SerialPort $handle */
     protected function closeConnection(mixed $handle): void
     {
-        uart_close($handle);
+        posix_close($handle->fd);
     }
 }

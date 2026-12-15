@@ -1,8 +1,8 @@
 {
     "name": "microscrap/scrapyard-linux",
-    "description": "Native Linux connection drivers for the ScrapyardIO GPIO framework: gpiod, i2c-dev, spidev, termios and sysfs PWM over ext-posi",
+    "description": "Native Linux connection drivers for the ScrapyardIO GPIO framework: digital pins on ext-gpiod, I2C and SPI on ext-chardev, UART on ext-posi, PWM on sysfs, display and shared memory by address",
     "type": "library",
-    "version": "0.11.0",
+    "version": "0.11.5",
     "keywords": [
         "scrapyard-io",
         "gpio",
@@ -19,19 +19,22 @@
     ],
     "require": {
         "php": "~8.4.27||^8.5.12",
-        "ext-posi": "^0.11.0",
-        "gpio/contracts": "^0.11.0",
-        "gpio/digital": "^0.11.0",
-        "gpio/i2c": "^0.11.0",
-        "gpio/nuts-and-bolts": "^0.11.0",
-        "gpio/pwm": "^0.11.0",
-        "gpio/spi": "^0.11.0",
-        "gpio/uart": "^0.11.0",
-        "microscrap/gpio": "^0.11.0",
-        "microscrap/i2c": "^0.11.0",
-        "microscrap/spi": "^0.11.0",
-        "microscrap/uart": "^0.11.0",
+        "ext-chardev": "^0.11.0",
+        "ext-drm": "^0.11.0",
+        "ext-gpiod": "^0.11.0",
+        "ext-posi": "^0.11.1",
+        "gpio/contracts": "^0.11.5",
+        "gpio/digital": "^0.11.5",
+        "gpio/i2c": "^0.11.5",
+        "gpio/memory": "^0.11.5",
+        "gpio/nuts-and-bolts": "^0.11.5",
+        "gpio/pwm": "^0.11.5",
+        "gpio/spi": "^0.11.5",
+        "gpio/uart": "^0.11.5",
         "venusian-voyager/nuts-and-bolts": "^0.11.0"
+    },
+    "conflict": {
+        "microscrap/gpio": "*"
     },
     "require-dev": {
         "pestphp/pest": "^4",
