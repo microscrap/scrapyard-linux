@@ -35,10 +35,17 @@ final class FbdevMemoryDriver extends MemoryDriver
             posix_close($fd);
         }
 
+        $console = $this->quietConsole();
+
         return new MappedScanout(
             $device,
             $mapping,
-            static fn () => null,
+            static function () use ($console): void {
+                if (! is_null($console)) {
+                    ioctl($console, ConsoleCall::SET_MODE->value, ConsoleMode::TEXT->value, $unused);
+                    posix_close($console);
+                }
+            },
             $visible->xres,
             $visible->yres,
             $fixed->line_length,
@@ -48,6 +55,29 @@ final class FbdevMemoryDriver extends MemoryDriver
     }
 
     /** The kernel gives bits and where each color sits in them; DRM has a code for these layouts. */
+    /**
+     * The text console draws on the same framebuffer: its cursor blinks over a picture and its text scrolls it away.
+     * In graphics mode it draws nothing, until the display is closed and it is put back in text mode.
+     *
+     * @return int|null the console's descriptor, or null where there is no console to quiet
+     */
+    private function quietConsole(): ?int
+    {
+        $console = posix_open('/dev/tty0', O_RDWR | O_CLOEXEC);
+
+        if ($console < 0) {
+            return null;
+        }
+
+        if (ioctl($console, ConsoleCall::SET_MODE->value, ConsoleMode::GRAPHICS->value, $unused) < 0) {
+            posix_close($console);
+
+            return null;
+        }
+
+        return $console;
+    }
+
     private function fourcc(string|int $device, Chardev\fb_var_screeninfo $visible): int
     {
         $layout = sprintf('%d: %d@%d %d@%d %d@%d', $visible->bits_per_pixel, $visible->red->length, $visible->red->offset,
