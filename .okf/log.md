@@ -1,5 +1,9 @@
 # Directory update log
 
+## 2026-12-19
+
+* **Version**: 0.12.0 with the Venusian 0.12 ecosystem: `version` 0.12.0, `dev-main` → `0.12.x-dev`, `ext-chardev`, `ext-drm`, `ext-gpiod` and `ext-posi` `^0.12.0`, `gpio/*` and `venusian-voyager/*` `^0.12.0`, Pest v5. CI installs the extensions at ^0.12 and runs PHP 8.4, 8.5 and 8.6. No API change.
+
 ## 2026-12-15
 
 * **Update**: [digital](/digital.md) — `PosixDigitalInputTransport::debounce()` reconfigures its line request with the kernel's debounce period, keeping bias, polarity and both edges. `GpiodPinTest` bounces a simulated contact five times and reads one edge. 63 passed on x86 with gpio-sim.

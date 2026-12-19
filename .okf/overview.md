@@ -1,7 +1,7 @@
 ---
 type: Concept
 title: Overview
-description: What scrapyard-linux 0.11 ships, where it sits, how it registers, how devices are named, and which waits block or ride the loop.
+description: What scrapyard-linux 0.12 ships, where it sits, how it registers, how devices are named, and which waits block or ride the loop.
 tags: [overview, provider, stack, drivers]
 status: draft
 generated: { by: claude-opus-5-5/claude-code, at: "2026-09-25T23:00:00Z" }
@@ -22,7 +22,7 @@ ext-chardev (spidev, i2c-dev)  ext-gpiod (libgpiod)  ext-posi (fds, termios, ppo
     → scrapyard-io/framework (gpio/*)    managers, transports, transactions, loop and via()
 ```
 
-Requires `gpio/{contracts,digital,i2c,memory,spi,uart,pwm,nuts-and-bolts}` ^0.11.5 — the splits, not the framework. No `microscrap/*` binding. Conflicts with `microscrap/gpio`: its helpers are named as libgpiod's calls and guarded by `function_exists()`, so beside ext-gpiod they vanish and its own code passes enums where the native calls take ints (TypeError). That also happens to an application on an older release of this package in a PHP that loads ext-gpiod.
+Requires `gpio/{contracts,digital,i2c,memory,spi,uart,pwm,nuts-and-bolts}` ^0.12.0 — the splits, not the framework. No `microscrap/*` binding. Conflicts with `microscrap/gpio`: its helpers are named as libgpiod's calls and guarded by `function_exists()`, so beside ext-gpiod they vanish and its own code passes enums where the native calls take ints (TypeError). That also happens to an application on an older release of this package in a PHP that loads ext-gpiod.
 
 # Provider
 

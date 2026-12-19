@@ -4,7 +4,7 @@
 
 ## Role
 
-The Linux adapter for `scrapyard-io/framework` 0.11: the `native` driver on the I2C, SPI, UART, DigitalIO and PWM managers, and `kms`, `fbdev`, `shared` and `heap` on the memory manager, on `ext-chardev`, `ext-drm`, `ext-gpiod` and `ext-posi` directly; no `microscrap/*` binding. Depends on the `gpio/*` splits, never on the whole framework.
+The Linux adapter for `scrapyard-io/framework` 0.12: the `native` driver on the I2C, SPI, UART, DigitalIO and PWM managers, and `kms`, `fbdev`, `shared` and `heap` on the memory manager, on `ext-chardev`, `ext-drm`, `ext-gpiod` and `ext-posi` directly; no `microscrap/*` binding. Depends on the `gpio/*` splits, never on the whole framework.
 
 ## Rules
 

@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.4']
+        php: ['8.4', '8.5', '8.6']
 
     name: PHP ${{ matrix.php }}
 
@@ -35,7 +35,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           for extension in posi chardev gpiod drm; do
-            sudo --preserve-env=GITHUB_TOKEN "$(command -v pie)" install "php-io-extensions/${extension}:^0.11" --with-php-config="$(command -v php-config)"
+            sudo --preserve-env=GITHUB_TOKEN "$(command -v pie)" install "php-io-extensions/${extension}:^0.12" --with-php-config="$(command -v php-config)"
             php --ri "${extension}"
           done
 
