@@ -54,7 +54,11 @@ it('shows a buffer on a connector, sends what changed, and gives the card back',
 it('refuses a connector no card has, and leaves no card open', function (): void {
     $descriptors = openDescriptors();
 
-    expect(fn () => (new KmsMemoryDriver)->connectTo('Nowhere-1')->register())->toThrow(MemoryException::class, 'no card has a connector of that name')
+    // The search reads every card. Where this user may not open one, as outside the video group, that card is the reason.
+    $closed = array_values(array_filter(glob('/dev/dri/card*'), fn (string $path): bool => ! is_readable($path) || ! is_writable($path)));
+    $reason = $closed === [] ? 'no card has a connector of that name' : "{$closed[0]}: Permission denied";
+
+    expect(fn () => (new KmsMemoryDriver)->connectTo('Nowhere-1')->register())->toThrow(MemoryException::class, $reason)
         ->and(openDescriptors())->toBe($descriptors);
 });
 

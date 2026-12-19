@@ -49,4 +49,4 @@ vendor/bin/pest
 
 # CI
 
-`.github/workflows/tests.yml`: ubuntu, PHP 8.4, 8.5 and 8.6, `sudo pie install` of posi, chardev, gpiod and drm ^0.12 (drm links the system libdrm, so `libdrm-dev` is installed first; sudo because the system extension dir is root's), `composer update --prefer-stable`, `vendor/bin/pest`. Resolves `gpio/*` 0.12 from Packagist.
+`.github/workflows/tests.yml`: ubuntu, PHP 8.4, 8.5 and 8.6, NTS and ZTS, `sudo pie install` of posi, chardev, gpiod and drm ^0.12 (drm links the system libdrm, so `libdrm-dev` is installed first; sudo because the system extension dir is root's), `composer update --prefer-stable`, `vendor/bin/pest`. Resolves `gpio/*` 0.12 from Packagist.

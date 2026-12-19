@@ -42,18 +42,25 @@ final class KmsMemoryDriver extends MemoryDriver
     {
         $seen = false;
 
-        foreach (glob('/dev/dri/card*') as $path) {
-            $card = $this->cards[$path] ??= new KmsCard($this->openNode($name, $path));
-            $connector = $card->connector($name);
+        try {
+            foreach (glob('/dev/dri/card*') as $path) {
+                $card = $this->cards[$path] ??= new KmsCard($this->openNode($name, $path));
+                $connector = $card->connector($name);
 
-            if (! is_null($connector) && $connector->count_modes > 0) {
-                return [$card, $connector];
-            }
+                if (! is_null($connector) && $connector->count_modes > 0) {
+                    return [$card, $connector];
+                }
 
-            if (! is_null($connector)) {
-                $seen = true;
-                drmModeFreeConnector($connector);
+                if (! is_null($connector)) {
+                    $seen = true;
+                    drmModeFreeConnector($connector);
+                }
             }
+        } catch (MemoryException $e) {
+            // A card this user may not open ends the search: the cards it opened before that one are closed again
+            $this->closeIdle();
+
+            throw $e;
         }
 
         $this->closeIdle();

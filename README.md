@@ -23,8 +23,11 @@ ext-chardev, ext-drm, ext-gpiod, ext-posi       1:1 kernel requests, libdrm, lib
 
 ## Requirements
 
-- PHP 8.4 or newer, on Linux
-- [`ext-posi`](https://github.com/php-io-extensions/posi), [`ext-chardev`](https://github.com/php-io-extensions/chardev), [`ext-gpiod`](https://github.com/php-io-extensions/gpiod) and [`ext-drm`](https://github.com/php-io-extensions/drm) 0.12, each installed with `pie install php-io-extensions/<name>`
+- PHP 8.4, 8.5 or 8.6, thread-safe or not, on Linux
+- [`ext-posi`](https://github.com/php-io-extensions/posi), [`ext-chardev`](https://github.com/php-io-extensions/chardev), [`ext-gpiod`](https://github.com/php-io-extensions/gpiod) and [`ext-drm`](https://github.com/php-io-extensions/drm) 0.12, one of these ways:
+  - `php computer scrapyard:ext`, from `scrapyard-io/framework`, which asks which of the ways below to take
+  - Debian 13, Ubuntu 24.04 or 26.04: `apt install php8.4-posi php8.4-chardev php8.4-gpiod php8.4-drm`, or the `php8.4-zts-*` packages, from the [php-io-extensions apt repository](https://github.com/php-io-extensions/apt)
+  - Any PHP, built on the machine: `pie install php-io-extensions/<name>`; ext-drm needs `libdrm-dev` first
 - `scrapyard-io/framework` 0.12, or just the `gpio/*` components it is split into
 - Access to the device nodes. On Raspberry Pi OS, add your user to `gpio`, `i2c`, `spi`, `dialout` and `video`, and enable the interfaces you use with `raspi-config` or `dtparam`/`dtoverlay` lines in `config.txt`.
 
