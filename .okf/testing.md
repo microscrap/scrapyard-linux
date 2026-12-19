@@ -49,4 +49,4 @@ vendor/bin/pest
 
 # CI
 
-`.github/workflows/tests.yml`: ubuntu, PHP 8.4, 8.5 and 8.6, NTS and ZTS, `sudo pie install` of posi, chardev, gpiod and drm ^0.12 (drm links the system libdrm, so `libdrm-dev` is installed first; sudo because the system extension dir is root's), `composer update --prefer-stable`, `vendor/bin/pest`. Resolves `gpio/*` 0.12 from Packagist.
+`.github/workflows/tests.yml`: Ubuntu 24.04, PHP 8.4, 8.5 and 8.6, NTS and ZTS: 6 jobs. Nothing is compiled: PHP from packages.sury.org, or `php<series>-zts`, and `php<series>[-zts]-{posi,chardev,gpiod,drm}` from the php-io-extensions apt repository. Then `composer update` and `vendor/bin/pest --ci`, each run by that PHP.

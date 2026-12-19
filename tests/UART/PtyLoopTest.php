@@ -23,8 +23,7 @@ it('mails what the device sends while the port is watched', function () {
 
     $port->watch();
     $loop->at(0.02, fn () => posix_write($master, "\$GNGGA,1*00\r\n", 13));
-    $loop->at(0.08, fn () => $port->unwatch());
-    $loop->run();
+    runUntil($loop, fn (): bool => str_ends_with(implode('', array_map(fn (UARTReceived $received) => $received->bytes, $mail->events)), "\r\n"), fn () => $port->unwatch());
 
     expect(implode('', array_map(fn (UARTReceived $received) => $received->bytes, $mail->events)))->toBe("\$GNGGA,1*00\r\n")
         ->and($mail->events[0]->name())->toBe("gpio.uart.{$path}");

@@ -3,12 +3,14 @@ name: tests
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   tests:
+    name: PHP ${{ matrix.php }} ${{ matrix.ts }}
     runs-on: ubuntu-24.04
 
     strategy:
@@ -17,33 +19,42 @@ jobs:
         php: ['8.4', '8.5', '8.6']
         ts: [nts, zts]
 
-    name: PHP ${{ matrix.php }} ${{ matrix.ts }}
+    env:
+      SERIES: ${{ matrix.php }}
+      ZTS: ${{ matrix.ts == 'zts' && '-zts' || '' }}
 
     steps:
       - uses: actions/checkout@v5
 
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: ${{ matrix.php }}
-          tools: pie
-          coverage: none
-        env:
-          phpts: ${{ matrix.ts == 'zts' && 'ts' || 'nts' }}
-
-      - name: Install libdrm
-        run: sudo apt-get update && sudo apt-get install -y libdrm-dev
-
-      - name: Build ext-posi, ext-chardev, ext-gpiod and ext-drm
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # PHP from packages.sury.org, or the thread-safe PHP of the php-io-extensions apt repository, and the four
+      # extensions from that repository, as its README installs them
+      - name: Install PHP, ext-posi, ext-chardev, ext-gpiod and ext-drm
         run: |
-          for extension in posi chardev gpiod drm; do
-            sudo --preserve-env=GITHUB_TOKEN "$(command -v pie)" install "php-io-extensions/${extension}:^0.12" --with-php-config="$(command -v php-config)"
-            php --ri "${extension}"
-          done
+          codename="$(. /etc/os-release && echo "$VERSION_CODENAME")"
+          curl -fsSLo /tmp/debsuryorg-archive-keyring.deb https://packages.sury.org/debsuryorg-archive-keyring.deb
+          sudo dpkg -i /tmp/debsuryorg-archive-keyring.deb
+          echo "deb [signed-by=/usr/share/keyrings/debsuryorg-archive-keyring.gpg] https://packages.sury.org/php/ $codename main" | sudo tee /etc/apt/sources.list.d/sury-php.list
+          sudo install -d /etc/apt/keyrings
+          curl -fsSL https://php-io-extensions.github.io/apt/key.gpg | sudo tee /etc/apt/keyrings/php-io-extensions.gpg > /dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/php-io-extensions.gpg] https://php-io-extensions.github.io/apt $codename main" | sudo tee /etc/apt/sources.list.d/php-io-extensions.list
+          sudo apt-get update
+          packages=()
+          for extension in posi chardev gpiod drm; do packages+=("php$SERIES$ZTS-$extension"); done
+          if [ -z "$ZTS" ]; then packages+=("php$SERIES-cli" "php$SERIES-mbstring" "php$SERIES-xml"); fi
+          sudo apt-get install -y "${packages[@]}"
+          command -v composer > /dev/null || sudo apt-get install -y composer
+          echo "PHP=$(command -v "php$SERIES$ZTS")" >> "$GITHUB_ENV"
+
+      - name: The PHP under test, and its extensions
+        run: |
+          "$PHP" -r 'exit(PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION.(PHP_ZTS ? "-zts" : "") === getenv("SERIES").getenv("ZTS") ? 0 : 1);'
+          "$PHP" -v
+          for extension in posi chardev gpiod drm; do "$PHP" --ri "$extension" | head -3; done
 
       - name: Install Composer dependencies
-        run: composer update --prefer-stable --no-interaction --no-progress
+        run: |
+          "$PHP" "$(command -v composer)" update --prefer-stable --no-interaction --no-progress
 
       - name: Execute tests
-        run: vendor/bin/pest
+        run: |
+          "$PHP" vendor/bin/pest --ci
